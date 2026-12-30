@@ -20,6 +20,10 @@ type Settings struct {
 	NotesFolder string `json:"notesFolder"`
 	// LowCPU asks the engine to do less work, for slower computers.
 	LowCPU bool `json:"lowCpu"`
+	// PressToType types what you say after PressKey is pressed, until it
+	// is pressed again, which ends it with Enter.
+	PressToType bool   `json:"pressToType"`
+	PressKey    string `json:"pressKey"` // empty is the default key
 }
 
 // Default returns the settings of a first run.

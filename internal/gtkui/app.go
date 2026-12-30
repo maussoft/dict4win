@@ -82,6 +82,9 @@ type App struct {
 	hotkey  bool
 	overlay *overlay
 
+	// pressDown tells that the key of press to type is held: it repeats.
+	pressDown bool
+
 	// How many dialogs are open: the menu waits for them.
 	blocked int
 
@@ -98,6 +101,8 @@ type Options struct {
 // menu is the menu of the tray icon.
 type menu struct {
 	typing, notes, language, openNotes, notesFolder, lowCPU, autostart, update, about, quit *systray.MenuItem
+	press, pressKey                                                                         *systray.MenuItem
+	pressKeys                                                                               []*systray.MenuItem // under pressKey, as pressKeys of x11.go
 }
 
 // Run shows the tray icon. It returns the exit code when the user quits.
@@ -160,6 +165,12 @@ func Run(version string, opts Options) int {
 			slog.Warn("hotkey", "err", err)
 		} else {
 			a.hotkey = true
+		}
+		if a.cfg.PressToType {
+			if err := a.grabPressKey(); err != nil {
+				slog.Warn("press to type", "err", err)
+				a.cfg.PressToType = false
+			}
 		}
 		a.overlay = newOverlay()
 	} else {
@@ -229,8 +240,22 @@ func (a *App) runQueue() {
 // tick runs every 50 ms.
 func (a *App) tick() {
 	if a.kbd != nil {
-		if a.kbd.hotkeyPressed() && a.blocked == 0 {
-			a.toggle(modeTyping)
+		for _, ev := range a.kbd.keyEvents() {
+			switch {
+			case ev.code == a.kbd.hotkey && ev.press:
+				if a.blocked == 0 {
+					a.toggle(modeTyping)
+				}
+			case ev.code == a.kbd.pressKey && ev.press:
+				if !a.pressDown { // the key repeats while it is held
+					a.pressDown = true
+					if a.blocked == 0 {
+						a.pressToggle()
+					}
+				}
+			case ev.code == a.kbd.pressKey:
+				a.pressDown = false
+			}
 		}
 		if a.listen.mode == modeTyping || a.listen.text.Pending() != "" {
 			a.flushTyping()
@@ -247,19 +272,25 @@ func (a *App) trayReady() {
 	m := &a.menu
 	m.typing = systray.AddMenuItemCheckbox("Type what I say", "", false)
 	m.notes = systray.AddMenuItemCheckbox("Take meeting notes", "", false)
+	m.press = systray.AddMenuItemCheckbox("Press to type", "", false)
 	systray.AddSeparator()
 	m.language = systray.AddMenuItem("Language", "")
 	m.openNotes = systray.AddMenuItem("Open the meeting notes", "")
 	m.notesFolder = systray.AddMenuItem("Meeting notes folder...", "")
 	systray.AddSeparator()
+	m.pressKey = systray.AddMenuItem("Key for press to type", "")
+	for _, k := range pressKeys {
+		m.pressKeys = append(m.pressKeys, m.pressKey.AddSubMenuItemCheckbox(k.name, "", false))
+	}
 	m.lowCPU = systray.AddMenuItemCheckbox("Use less CPU", "", a.cfg.LowCPU)
 	m.autostart = systray.AddMenuItemCheckbox("Start when I sign in", "", startsAtSignIn())
 	m.update = systray.AddMenuItem("Check for updates...", "")
 	m.about = systray.AddMenuItem("About "+appName, "")
 	systray.AddSeparator()
 	m.quit = systray.AddMenuItem("Quit", "")
-	for item, f := range map[*systray.MenuItem]func(){
+	actions := map[*systray.MenuItem]func(){
 		m.typing:      func() { a.toggle(modeTyping) },
+		m.press:       a.togglePressToType,
 		m.notes:       func() { a.toggle(modeNotes) },
 		m.language:    a.chooseLanguage,
 		m.openNotes:   a.openNotes,
@@ -269,7 +300,11 @@ func (a *App) trayReady() {
 		m.update:      func() { openURL(repoURL + "/releases/latest") },
 		m.about:       a.showAbout,
 		m.quit:        a.quit,
-	} {
+	}
+	for i, item := range m.pressKeys {
+		actions[item] = func() { a.setPressKey(pressKeys[i].name) }
+	}
+	for item, f := range actions {
 		go func() {
 			for range item.ClickedCh {
 				a.post(func() {
@@ -308,6 +343,8 @@ func (a *App) refresh() {
 		tip = "finishing..."
 	case s.starting:
 		tip = "starting..."
+	case s.mode == modeTyping && s.press:
+		tip = "typing what you say in " + l + "; " + a.pressKeyName() + " ends it with Enter"
 	case s.mode == modeTyping:
 		tip = "typing what you say in " + l
 		if a.hotkey {
@@ -318,7 +355,9 @@ func (a *App) refresh() {
 			s.since.Format("15:04"), time.Since(s.since).Truncate(time.Minute))
 	default:
 		tip = "not listening"
-		if a.hotkey {
+		if a.cfg.PressToType {
+			tip += "; " + a.pressKeyName() + " types what you say"
+		} else if a.hotkey {
 			tip += "; " + hotkeyText + " types what you say"
 		}
 	}
@@ -348,6 +387,18 @@ func (a *App) refresh() {
 	m.language.SetTitle("Language: " + l + "...")
 	setEnabled(m.language, idle)
 	setEnabled(m.notesFolder, idle)
+	press := "Press to type"
+	if a.cfg.PressToType {
+		press += "    " + a.pressKeyName()
+	}
+	m.press.SetTitle(press)
+	setChecked(m.press, a.cfg.PressToType)
+	setEnabled(m.press, idle && a.kbd != nil)
+	m.pressKey.SetTitle("Key for press to type: " + a.pressKeyName())
+	setEnabled(m.pressKey, idle && a.kbd != nil)
+	for i, item := range m.pressKeys {
+		setChecked(item, pressKeys[i].name == a.pressKeyName())
+	}
 	setChecked(m.lowCPU, a.cfg.LowCPU)
 	setEnabled(m.lowCPU, idle)
 	setChecked(m.autostart, startsAtSignIn())

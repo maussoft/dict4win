@@ -26,6 +26,7 @@ import (
 // Xlib values.
 const (
 	xKeyPress           = 2
+	xKeyRelease         = 3
 	xGrabModeAsync      = 1
 	xControlMask        = 1 << 2
 	xLockMask           = 1 << 1
@@ -56,32 +57,34 @@ var modifierKeysyms = []uintptr{
 }
 
 var (
-	xOpenDisplay             func(name uintptr) uintptr
-	xDefaultRootWindow       func(dpy uintptr) uintptr
-	xKeysymToKeycode         func(dpy uintptr, ks uintptr) uint8
-	xkbKeycodeToKeysym       func(dpy uintptr, kc uint8, group, level int32) uintptr
-	xDisplayKeycodes         func(dpy uintptr, min, max *int32) int32
-	xGetKeyboardMapping      func(dpy uintptr, first uint8, count int32, per *int32) *uintptr
-	xChangeKeyboardMapping   func(dpy uintptr, first, per int32, syms *uintptr, n int32) int32
-	xFree                    func(p *uintptr) int32
-	xSync                    func(dpy uintptr, discard int32) int32
-	xFlush                   func(dpy uintptr) int32
-	xQueryKeymap             func(dpy uintptr, keys *[32]byte) int32
-	xGrabKey                 func(dpy uintptr, kc int32, mods uint32, w uintptr, owner, pmode, kmode int32) int32
-	xPending                 func(dpy uintptr) int32
-	xNextEvent               func(dpy uintptr, ev *[24]uint64) int32
-	xSetErrorHandler         func(h uintptr) uintptr
-	xInternAtom              func(dpy uintptr, name string, onlyIfExists int32) uintptr
-	xChangeProperty          func(dpy, w, prop, typ uintptr, format, mode int32, data *uintptr, n int32) int32
-	xChangeWindowAttributes  func(dpy, w, mask uintptr, attrs *[14]uint64) int32
-	xMoveWindow              func(dpy, w uintptr, x, y int32) int32
-	xRaiseWindow             func(dpy, w uintptr) int32
-	xTestFakeKeyEvent        func(dpy uintptr, kc uint32, press int32, delay uintptr) int32
-	xShapeCombineRectangles  func(dpy, w uintptr, kind, x, y int32, rects uintptr, n, op, ordering int32) int32
-	gdkX11SurfaceGetXid      func(surface uintptr) uintptr
-	gdkX11DisplayGetXdisplay func(display uintptr) uintptr
-	gdkX11DisplayGetType     func() uintptr
-	gTypeCheckInstanceIsA    func(instance, typ uintptr) int32
+	xOpenDisplay               func(name uintptr) uintptr
+	xDefaultRootWindow         func(dpy uintptr) uintptr
+	xKeysymToKeycode           func(dpy uintptr, ks uintptr) uint8
+	xkbKeycodeToKeysym         func(dpy uintptr, kc uint8, group, level int32) uintptr
+	xDisplayKeycodes           func(dpy uintptr, min, max *int32) int32
+	xGetKeyboardMapping        func(dpy uintptr, first uint8, count int32, per *int32) *uintptr
+	xChangeKeyboardMapping     func(dpy uintptr, first, per int32, syms *uintptr, n int32) int32
+	xFree                      func(p *uintptr) int32
+	xSync                      func(dpy uintptr, discard int32) int32
+	xFlush                     func(dpy uintptr) int32
+	xQueryKeymap               func(dpy uintptr, keys *[32]byte) int32
+	xGrabKey                   func(dpy uintptr, kc int32, mods uint32, w uintptr, owner, pmode, kmode int32) int32
+	xUngrabKey                 func(dpy uintptr, kc int32, mods uint32, w uintptr) int32
+	xkbSetDetectableAutoRepeat func(dpy uintptr, detectable int32, supported *int32) int32
+	xPending                   func(dpy uintptr) int32
+	xNextEvent                 func(dpy uintptr, ev *[24]uint64) int32
+	xSetErrorHandler           func(h uintptr) uintptr
+	xInternAtom                func(dpy uintptr, name string, onlyIfExists int32) uintptr
+	xChangeProperty            func(dpy, w, prop, typ uintptr, format, mode int32, data *uintptr, n int32) int32
+	xChangeWindowAttributes    func(dpy, w, mask uintptr, attrs *[14]uint64) int32
+	xMoveWindow                func(dpy, w uintptr, x, y int32) int32
+	xRaiseWindow               func(dpy, w uintptr) int32
+	xTestFakeKeyEvent          func(dpy uintptr, kc uint32, press int32, delay uintptr) int32
+	xShapeCombineRectangles    func(dpy, w uintptr, kind, x, y int32, rects uintptr, n, op, ordering int32) int32
+	gdkX11SurfaceGetXid        func(surface uintptr) uintptr
+	gdkX11DisplayGetXdisplay   func(display uintptr) uintptr
+	gdkX11DisplayGetType       func() uintptr
+	gTypeCheckInstanceIsA      func(instance, typ uintptr) int32
 )
 
 var (
@@ -151,6 +154,8 @@ func loadX11Libs() (err error) {
 		{x11, &xFlush, "XFlush"},
 		{x11, &xQueryKeymap, "XQueryKeymap"},
 		{x11, &xGrabKey, "XGrabKey"},
+		{x11, &xUngrabKey, "XUngrabKey"},
+		{x11, &xkbSetDetectableAutoRepeat, "XkbSetDetectableAutoRepeat"},
 		{x11, &xPending, "XPending"},
 		{x11, &xNextEvent, "XNextEvent"},
 		{x11, &xSetErrorHandler, "XSetErrorHandler"},
@@ -190,12 +195,13 @@ func trap(dpy uintptr, f func()) uint8 {
 // keyboard is the connection of dict4win to the X server, for typing and
 // the hotkey.
 type keyboard struct {
-	dpy     uintptr
-	root    uintptr
-	scratch uint8 // a key without symbols, for the characters that no key has
-	shift   uint8
-	mods    []uint8 // the keys of modifierKeysyms
-	hotkey  uint8
+	dpy      uintptr
+	root     uintptr
+	scratch  uint8 // a key without symbols, for the characters that no key has
+	shift    uint8
+	mods     []uint8 // the keys of modifierKeysyms
+	hotkey   uint8   // the key code of the hotkey, when it is grabbed
+	pressKey uint8   // the key code of press to type, when it is grabbed
 }
 
 // openKeyboard connects to the X server of $DISPLAY.
@@ -218,6 +224,10 @@ func openKeyboard() (*keyboard, error) {
 		}
 	}
 	k.scratch = k.findScratch()
+	// A key that is held repeats as presses only, without the releases in
+	// between: holding the key of press to type is one press.
+	var supported int32
+	xkbSetDetectableAutoRepeat(dpy, 1, &supported)
 	return k, nil
 }
 
@@ -327,40 +337,113 @@ func (k *keyboard) typeText(text string) {
 	xSync(k.dpy, 0)
 }
 
-// grabHotkey takes Ctrl+Super+H for dict4win, with and without Caps Lock
-// and Num Lock. It reports an error when another program has it.
-func (k *keyboard) grabHotkey() error {
-	kc := xKeysymToKeycode(k.dpy, xkH)
-	if kc == 0 {
-		return fmt.Errorf("the keyboard has no H")
-	}
-	code := trap(k.dpy, func() {
-		for _, extra := range []uint32{0, xLockMask, xMod2Mask, xLockMask | xMod2Mask} {
-			xGrabKey(k.dpy, int32(kc), xControlMask|xMod4Mask|extra, k.root, 0, xGrabModeAsync, xGrabModeAsync)
-		}
-	})
-	if code == xBadAccess {
-		return fmt.Errorf("another program uses %s", hotkeyText)
-	}
-	if code != 0 {
-		return fmt.Errorf("X11 error %d", code)
-	}
-	k.hotkey = kc
-	return nil
+// The keys that press to type can use. They do nothing on their own in
+// most programs, and they are on most keyboards. The same names are in
+// the settings on Windows.
+var pressKeys = []struct {
+	name   string
+	keysym uintptr
+}{
+	{"F8", 0xffc5},
+	{"F9", 0xffc6},
+	{"F10", 0xffc7},
+	{"F12", 0xffc9},
+	{"Pause", 0xff13},
+	{"Scroll Lock", 0xff14},
+	{"Menu", 0xff67},
 }
 
-// hotkeyPressed reads the events of the connection and reports whether the
-// hotkey was pressed. It does not wait.
-func (k *keyboard) hotkeyPressed() bool {
-	pressed := false
-	var ev [24]uint64 // XEvent
-	for xPending(k.dpy) > 0 {
-		xNextEvent(k.dpy, &ev)
-		if uint32(ev[0]) == xKeyPress {
-			pressed = true
+const defaultPressKey = "F9"
+
+// pressKeyOf returns the name and keysym of a key of pressKeys, or of the
+// default key when there is no such key.
+func pressKeyOf(name string) (string, uintptr) {
+	for _, k := range pressKeys {
+		if k.name == name {
+			return k.name, k.keysym
 		}
 	}
-	return pressed
+	if name != defaultPressKey {
+		return pressKeyOf(defaultPressKey)
+	}
+	return "", 0
+}
+
+// lockMasks are the modifiers that a grab must not depend on: Caps Lock
+// and Num Lock.
+var lockMasks = []uint32{0, xLockMask, xMod2Mask, xLockMask | xMod2Mask}
+
+// grab takes a key with modifiers for dict4win, with and without Caps Lock
+// and Num Lock. It returns the key code, or an error when another program
+// has it.
+func (k *keyboard) grab(keysym uintptr, mods uint32, name string) (uint8, error) {
+	kc := xKeysymToKeycode(k.dpy, keysym)
+	if kc == 0 {
+		return 0, fmt.Errorf("the keyboard has no %s", name)
+	}
+	code := trap(k.dpy, func() {
+		for _, extra := range lockMasks {
+			xGrabKey(k.dpy, int32(kc), mods|extra, k.root, 0, xGrabModeAsync, xGrabModeAsync)
+		}
+	})
+	if code != 0 {
+		k.ungrab(kc, mods)
+		if code == xBadAccess {
+			return 0, fmt.Errorf("another program uses %s", name)
+		}
+		return 0, fmt.Errorf("X11 error %d", code)
+	}
+	return kc, nil
+}
+
+func (k *keyboard) ungrab(kc uint8, mods uint32) {
+	trap(k.dpy, func() {
+		for _, extra := range lockMasks {
+			xUngrabKey(k.dpy, int32(kc), mods|extra, k.root)
+		}
+	})
+}
+
+// grabHotkey takes Ctrl+Super+H, which starts and stops typing.
+func (k *keyboard) grabHotkey() error {
+	kc, err := k.grab(xkH, xControlMask|xMod4Mask, hotkeyText)
+	k.hotkey = kc
+	return err
+}
+
+// grabPressKey takes the key of press to type, without modifiers; with
+// keysym 0 it lets go of it.
+func (k *keyboard) grabPressKey(keysym uintptr, name string) error {
+	if k.pressKey != 0 {
+		k.ungrab(k.pressKey, 0)
+		k.pressKey = 0
+	}
+	if keysym == 0 {
+		return nil
+	}
+	kc, err := k.grab(keysym, 0, name)
+	k.pressKey = kc
+	return err
+}
+
+// keyEvent is a press or release of a grabbed key.
+type keyEvent struct {
+	code  uint8
+	press bool
+}
+
+// keyEvents reads the events of the connection. It does not wait.
+func (k *keyboard) keyEvents() []keyEvent {
+	var evs []keyEvent
+	var ev [24]uint64 // XEvent; the key code of an XKeyEvent is at byte 84
+	for xPending(k.dpy) > 0 {
+		xNextEvent(k.dpy, &ev)
+		switch t := uint32(ev[0]); t {
+		case xKeyPress, xKeyRelease:
+			evs = append(evs, keyEvent{uint8(ev[10] >> 32), t == xKeyPress})
+		}
+	}
+	return evs
 }
 
 // x11Window is a GDK surface on X11: its display and window.

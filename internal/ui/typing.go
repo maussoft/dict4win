@@ -53,12 +53,22 @@ func (t *typer) flush() bool {
 	inputs := make([]win.INPUT, 0, 2*len(units))
 	for _, u := range units {
 		for _, up := range []bool{false, true} {
-			flags := co.KEYEVENTF_UNICODE
-			if up {
-				flags |= co.KEYEVENTF_KEYUP
-			}
 			var in win.INPUT
-			in.SetKeybdInput(win.KEYBDINPUT{WScan: u, DwFlags: flags})
+			if u == '\n' {
+				// Enter as the key: programs take a typed line feed as
+				// nothing, or as a character.
+				flags := co.KEYEVENTF(0)
+				if up {
+					flags = co.KEYEVENTF_KEYUP
+				}
+				in.SetKeybdInput(win.KEYBDINPUT{WVk: co.VK_RETURN, DwFlags: flags})
+			} else {
+				flags := co.KEYEVENTF_UNICODE
+				if up {
+					flags |= co.KEYEVENTF_KEYUP
+				}
+				in.SetKeybdInput(win.KEYBDINPUT{WScan: u, DwFlags: flags})
+			}
 			inputs = append(inputs, in)
 		}
 	}

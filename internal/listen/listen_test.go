@@ -25,7 +25,21 @@ func TestText(t *testing.T) {
 	if got := x.Pending(); got != " Again" {
 		t.Fatalf("after typing %q", got)
 	}
+	x.End()
+	if got := x.Pending(); got != " Again\n" {
+		t.Fatalf("End %q", got)
+	}
+	x.End()
+	x.Typed()
+	x.Add("Next")
+	if got := x.Pending(); got != "Next" {
+		t.Fatalf("after End %q", got)
+	}
 	x.Reset()
+	x.End()
+	if x.Pending() != "" {
+		t.Fatalf("End without words: %q", x.Pending())
+	}
 	x.Add("New")
 	if got := x.Pending(); got != "New" {
 		t.Fatalf("after reset %q", got)

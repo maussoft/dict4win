@@ -28,12 +28,14 @@ var errCancelled = context.Canceled
 // listening is the state of what listens. Only the window's thread changes
 // it, except for the models, which the goroutines load.
 type listening struct {
-	mode     mode // what runs, also while it starts and finishes
-	starting bool // the model loads
-	stopping bool // the recording stopped, the last pass runs
-	next     mode // to start when the one that runs has stopped
-	since    time.Time
-	cancel   context.CancelFunc
+	mode      mode // what runs, also while it starts and finishes
+	starting  bool // the model loads
+	stopping  bool // the recording stopped, the last pass runs
+	next      mode // to start when the one that runs has stopped
+	press     bool // typing that press to type started, and ends with Enter
+	nextPress bool // next is press to type
+	since     time.Time
+	cancel    context.CancelFunc
 
 	typer typer
 	notes *notes.Notes
@@ -50,8 +52,8 @@ func (a *App) toggle(m mode) {
 	s := &a.listen
 	switch {
 	case s.stopping:
-		if m != s.mode {
-			s.next = m
+		if m != s.mode || s.press {
+			s.next, s.nextPress = m, false
 		}
 	case s.mode == m:
 		a.stop()
@@ -59,11 +61,11 @@ func (a *App) toggle(m mode) {
 		s.next = m
 		a.stop()
 	default:
-		a.start(m)
+		a.start(m, false)
 	}
 }
 
-func (a *App) start(m mode) {
+func (a *App) start(m mode, press bool) {
 	s := &a.listen
 	l := a.language()
 	if !a.ensureFiles(l) {
@@ -80,7 +82,10 @@ func (a *App) start(m mode) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.mode, s.starting, s.stopping, s.since, s.cancel = m, true, false, now, cancel
-	s.typer.reset()
+	s.press = press
+	if s.typer.Pending() == "" { // what waits from the last time is still typed
+		s.typer.reset()
+	}
 	if m == modeTyping {
 		theOverlay.show("Starting...", true)
 	} else {
@@ -120,22 +125,32 @@ func (a *App) stop() {
 // them.
 func (a *App) stopped(err error) {
 	s := &a.listen
-	m := s.mode
-	s.mode, s.starting, s.stopping, s.cancel = modeOff, false, false, nil
+	m, press := s.mode, s.press
+	s.mode, s.starting, s.stopping, s.cancel, s.press = modeOff, false, false, nil, false
 	a.wnd.Hwnd().KillTimer(timerClock)
 	theOverlay.hide()
+	if errors.Is(err, context.Canceled) {
+		err = nil // stopped while it started
+	}
+	if press && err == nil {
+		s.typer.End() // the sentence is done: Enter
+		if s.typer.flush() {
+			a.wnd.Hwnd().SetTimer(timerType, 100)
+		}
+	}
 	if m == modeNotes {
 		a.closeNotes(true)
 	}
 	a.refresh()
 	if err != nil {
-		s.next = modeOff
+		s.next, s.nextPress = modeOff, false
 		a.failed(appName+" stopped listening.", err)
 		return
 	}
 	if next := s.next; next != modeOff {
-		s.next = modeOff
-		a.start(next)
+		nextPress := s.nextPress
+		s.next, s.nextPress = modeOff, false
+		a.start(next, nextPress)
 	}
 }
 
@@ -206,11 +221,8 @@ func (a *App) heard(speaker string, evs []speech.Event) {
 // listenTo runs on a goroutine until ctx is done and the last passes are
 // over. It must not touch the window, only post to it.
 func (a *App) listenTo(ctx context.Context, m mode, e speech.Engine, lang string, lowCPU bool) error {
-	model, err := a.listen.models.Load(ctx, e, lang)
-	if err != nil {
-		return err
-	}
-	return listen.Run(ctx, model, listen.Sources(m == modeNotes), lowCPU,
+	load := func() (speech.Model, error) { return a.listen.models.Load(context.Background(), e, lang) }
+	return listen.Run(ctx, load, listen.Sources(m == modeNotes), lowCPU,
 		func() { a.post(a.started) },
 		func(speaker string, evs []speech.Event) { a.post(func() { a.heard(speaker, evs) }) })
 }

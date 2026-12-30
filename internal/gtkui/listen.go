@@ -25,12 +25,14 @@ import (
 // listening is the state of what listens. Only the thread of GTK changes
 // it, except for the models, which the goroutines load.
 type listening struct {
-	mode     mode // what runs, also while it starts and finishes
-	starting bool // the model loads
-	stopping bool // the recording stopped, the last pass runs
-	next     mode // to start when the one that runs has stopped
-	since    time.Time
-	cancel   context.CancelFunc
+	mode      mode // what runs, also while it starts and finishes
+	starting  bool // the model loads
+	stopping  bool // the recording stopped, the last pass runs
+	next      mode // to start when the one that runs has stopped
+	press     bool // typing runs while the key of press to type is held
+	nextPress bool // next is press to type
+	since     time.Time
+	cancel    context.CancelFunc
 
 	text  listen.Text
 	notes *notes.Notes
@@ -47,8 +49,8 @@ func (a *App) toggle(m mode) {
 	s := &a.listen
 	switch {
 	case s.stopping:
-		if m != s.mode {
-			s.next = m
+		if m != s.mode || s.press {
+			s.next, s.nextPress = m, false
 		}
 	case s.mode == m:
 		a.stop()
@@ -56,11 +58,32 @@ func (a *App) toggle(m mode) {
 		s.next = m
 		a.stop()
 	default:
-		a.start(m)
+		a.start(m, false)
 	}
 }
 
-func (a *App) start(m mode) {
+// pressToggle runs when the key of press to type is pressed: it starts
+// typing, or ends it, which types the last words with Enter once the
+// recognizer has gone over them once more. Pressed while the last one
+// still finishes, it starts again after; while typing that was switched on
+// with the hotkey, or notes, run, it does nothing.
+func (a *App) pressToggle() {
+	s := &a.listen
+	switch {
+	case s.press && s.stopping:
+		s.next, s.nextPress = modeTyping, !s.nextPress
+		if !s.nextPress {
+			s.next = modeOff
+		}
+	case s.press:
+		a.stop()
+	case s.busy():
+	default:
+		a.start(modeTyping, true)
+	}
+}
+
+func (a *App) start(m mode, press bool) {
 	s := &a.listen
 	if m == modeTyping && a.kbd == nil {
 		a.failed(appName+" cannot type here.", a.kbdErr)
@@ -82,7 +105,10 @@ func (a *App) start(m mode) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.mode, s.starting, s.stopping, s.since, s.cancel = m, true, false, now, cancel
-	s.text.Reset()
+	s.press = press
+	if s.text.Pending() == "" { // what waits from the last time is still typed
+		s.text.Reset()
+	}
 	if m == modeTyping {
 		a.showOverlay("Starting...", true)
 	}
@@ -121,21 +147,29 @@ func (a *App) stop() {
 // them.
 func (a *App) stopped(err error) {
 	s := &a.listen
-	m := s.mode
-	s.mode, s.starting, s.stopping, s.cancel = modeOff, false, false, nil
+	m, press := s.mode, s.press
+	s.mode, s.starting, s.stopping, s.cancel, s.press = modeOff, false, false, nil, false
 	a.hideOverlay()
+	if errors.Is(err, context.Canceled) {
+		err = nil // stopped while it started
+	}
+	if press && err == nil {
+		s.text.End() // the sentence is done: Enter
+		a.flushTyping()
+	}
 	if m == modeNotes {
 		a.closeNotes(true)
 	}
 	a.refresh()
 	if err != nil {
-		s.next = modeOff
+		s.next, s.nextPress = modeOff, false
 		a.failed(appName+" stopped listening.", err)
 		return
 	}
 	if next := s.next; next != modeOff {
-		s.next = modeOff
-		a.start(next)
+		nextPress := s.nextPress
+		s.next, s.nextPress = modeOff, false
+		a.start(next, nextPress)
 	}
 }
 
@@ -201,12 +235,60 @@ func (a *App) heard(speaker string, evs []speech.Event) {
 	}
 }
 
+// togglePressToType switches press to type on or off.
+func (a *App) togglePressToType() {
+	a.cfg.PressToType = !a.cfg.PressToType
+	if err := a.grabPressKey(); err != nil {
+		a.cfg.PressToType = false
+		a.grabPressKey()
+		a.failed("Press to type cannot use "+a.pressKeyName()+".", err)
+	}
+	a.saveSettings()
+	a.refresh()
+}
+
+// setPressKey chooses the key of press to type, and switches it on.
+func (a *App) setPressKey(name string) {
+	old, wasOn := a.cfg.PressKey, a.cfg.PressToType
+	a.cfg.PressKey, a.cfg.PressToType = name, true
+	if err := a.grabPressKey(); err != nil {
+		a.cfg.PressKey, a.cfg.PressToType = old, wasOn
+		a.grabPressKey()
+		a.failed("Press to type cannot use "+name+".", err)
+	}
+	a.saveSettings()
+	a.refresh()
+}
+
+// grabPressKey takes the key of press to type when it is on, and lets go
+// of it when it is off.
+func (a *App) grabPressKey() error {
+	if a.kbd == nil {
+		return a.kbdErr
+	}
+	a.pressDown = false
+	if !a.cfg.PressToType {
+		return a.kbd.grabPressKey(0, "")
+	}
+	name, keysym := pressKeyOf(a.cfg.PressKey)
+	return a.kbd.grabPressKey(keysym, name)
+}
+
+// pressKeyName is the name of the key of press to type.
+func (a *App) pressKeyName() string {
+	name, _ := pressKeyOf(a.cfg.PressKey)
+	return name
+}
+
 // flushTyping types what waits, unless a modifier key is down (the hotkey
-// that was just pressed, or a shortcut being typed) or a dialog of
-// dict4win is in front. The timer tries again.
+// that was just pressed, or a shortcut being typed), the key of press to
+// type is held, or a dialog of dict4win is in front. The timer tries
+// again.
 func (a *App) flushTyping() {
 	t := &a.listen.text
-	if t.Pending() == "" || a.kbd == nil || a.kbd.modifiersDown() || dialogActive() {
+	// While the key of press to type is held, the X server sends all keys
+	// to dict4win, which grabbed it: they would not reach the window.
+	if t.Pending() == "" || a.kbd == nil || a.pressDown || a.kbd.modifiersDown() || dialogActive() {
 		return
 	}
 	a.kbd.typeText(t.Pending())
@@ -216,11 +298,8 @@ func (a *App) flushTyping() {
 // listenTo runs on a goroutine until ctx is done and the last passes are
 // over. It must not touch GTK, only post to it.
 func (a *App) listenTo(ctx context.Context, m mode, e speech.Engine, lang string, lowCPU bool) error {
-	model, err := a.listen.models.Load(ctx, e, lang)
-	if err != nil {
-		return err
-	}
-	return listen.Run(ctx, model, listen.Sources(m == modeNotes), lowCPU,
+	load := func() (speech.Model, error) { return a.listen.models.Load(context.Background(), e, lang) }
+	return listen.Run(ctx, load, listen.Sources(m == modeNotes), lowCPU,
 		func() { a.post(a.started) },
 		func(speaker string, evs []speech.Event) { a.post(func() { a.heard(speaker, evs) }) })
 }

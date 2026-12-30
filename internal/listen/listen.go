@@ -80,30 +80,56 @@ func (m *Models) closeLocked() {
 
 // Run listens to the sources until ctx is done and the last passes are
 // over: the recording stops at once, then each recognizer goes over the
-// last sentence once more, which can take a few seconds. Started runs when
-// the recognizers are made; heard gets what they find. Both run on other
-// goroutines.
-func Run(ctx context.Context, model speech.Model, srcs []Source, lowCPU bool,
+// last sentence once more, which can take a few seconds. Load gets the
+// model. Started runs when the recognizers are made; heard gets what they
+// find. Both run on other goroutines.
+//
+// The recording starts first: loading the model and making the
+// recognizers takes a moment (about 0.3 s, and 0.5 s more for a model that
+// is not loaded yet), and what is said meanwhile waits for them. So a
+// short "press to type" is heard from the start, also when ctx is done
+// before the recognizers are there.
+func Run(ctx context.Context, load func() (speech.Model, error), srcs []Source, lowCPU bool,
 	started func(), heard func(speaker string, evs []speech.Event)) error {
-	var recs []speech.Recognizer
-	for range srcs {
-		r, err := model.NewRecognizer(ctx)
-		if err != nil {
-			for _, r := range recs {
-				r.Close(context.Background())
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	recs := make([]recording, len(srcs))
+	for i, src := range srcs {
+		recs[i] = record(ctx, src)
+	}
+	abandon := func(err error) error {
+		cancel(err)
+		for _, r := range recs {
+			for range r.blocks {
 			}
-			return err
 		}
-		recs = append(recs, r)
+		return err
+	}
+
+	// Not with ctx: the recognizers are needed for what was recorded,
+	// also when ctx is done meanwhile.
+	bg := context.Background()
+	model, err := load()
+	if err != nil {
+		return abandon(err)
+	}
+	var rs []speech.Recognizer
+	for range srcs {
+		r, err := model.NewRecognizer(bg)
+		if err != nil {
+			for _, r := range rs {
+				r.Close(bg)
+			}
+			return abandon(err)
+		}
+		rs = append(rs, r)
 	}
 	started()
 
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
 	var wg sync.WaitGroup
 	for i, src := range srcs {
 		wg.Go(func() {
-			if err := stream(ctx, recs[i], src, lowCPU, heard); err != nil {
+			if err := stream(rs[i], recs[i], src, lowCPU, heard); err != nil {
 				cancel(err)
 			}
 		})
@@ -115,30 +141,41 @@ func Run(ctx context.Context, model speech.Model, srcs []Source, lowCPU bool,
 	return nil
 }
 
-// stream records one source into its recognizer.
-func stream(ctx context.Context, r speech.Recognizer, src Source, lowCPU bool,
+// recording is the sound of one source, which is recorded on its own
+// goroutine, so that a slow step of the recognizer does not lose any: a
+// minute or more waits in the channel.
+type recording struct {
+	blocks chan []float32
+	err    chan error // the error of the recording, after blocks is closed
+}
+
+func record(ctx context.Context, src Source) recording {
+	r := recording{make(chan []float32, 8192), make(chan error, 1)}
+	go func() {
+		r.err <- capture.Run(ctx, src.From, speech.SampleRate, func(pcm []float32) {
+			select {
+			case r.blocks <- pcm:
+			default:
+			}
+		})
+		close(r.blocks)
+	}()
+	return r
+}
+
+// stream recognizes what one source records.
+func stream(r speech.Recognizer, rec recording, src Source, lowCPU bool,
 	heard func(string, []speech.Event)) error {
 	bg := context.Background() // the last pass runs after ctx is done
 	defer r.Close(bg)
 	s, err := r.NewSession(bg, lowCPU)
 	if err != nil {
+		for range rec.blocks {
+		}
 		return err
 	}
 	defer s.Close(bg)
 
-	// Recording runs on its own goroutine, so a slow step of the recognizer
-	// does not lose audio: a minute or more waits in the channel.
-	blocks := make(chan []float32, 8192)
-	capErr := make(chan error, 1)
-	go func() {
-		capErr <- capture.Run(ctx, src.From, speech.SampleRate, func(pcm []float32) {
-			select {
-			case blocks <- pcm:
-			default:
-			}
-		})
-		close(blocks)
-	}()
 	send := func(evs []speech.Event) {
 		if len(evs) > 0 {
 			heard(src.Speaker, evs)
@@ -146,19 +183,21 @@ func stream(ctx context.Context, r speech.Recognizer, src Source, lowCPU bool,
 	}
 	const chunk = speech.SampleRate / 10
 	var pending []float32
-	for pcm := range blocks {
+	for pcm := range rec.blocks {
 		pending = append(pending, pcm...)
 		if len(pending) < chunk {
 			continue
 		}
 		evs, err := s.Push(bg, pending)
 		if err != nil {
+			for range rec.blocks {
+			}
 			return err
 		}
 		pending = nil
 		send(evs)
 	}
-	if err := <-capErr; err != nil {
+	if err := <-rec.err; err != nil {
 		return fmt.Errorf("recording the %s: %w", src.From, err)
 	}
 	if len(pending) > 0 {
@@ -222,7 +261,7 @@ func (t *Text) Add(text string) {
 	if text == "" {
 		return
 	}
-	if t.started || t.pending != "" {
+	if t.pending != "" && !strings.HasSuffix(t.pending, "\n") || t.pending == "" && t.started {
 		text = " " + text
 	}
 	t.pending += text
@@ -231,8 +270,16 @@ func (t *Text) Add(text string) {
 // Pending returns what waits.
 func (t *Text) Pending() string { return t.pending }
 
+// End ends what was said with Enter, when something was said: for "press
+// to type", where letting go of the key ends the sentence.
+func (t *Text) End() {
+	if (t.started || t.pending != "") && !strings.HasSuffix(t.pending, "\n") {
+		t.pending += "\n"
+	}
+}
+
 // Typed tells that what waited has been typed.
 func (t *Text) Typed() {
+	t.started = !strings.HasSuffix(t.pending, "\n") // after Enter, no space
 	t.pending = ""
-	t.started = true
 }

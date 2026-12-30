@@ -17,6 +17,11 @@ Ctrl+Win+H on Windows, Ctrl+Super+H on Linux) types the words in the active
 window once they are final. A strip at the bottom of the screen shows what
 is heard meanwhile. Press the hotkey again to stop.
 
+"Press to type" is for chat boxes and the like: press F9 (or another key
+that you choose in the menu), speak, and press it again. dict4win then
+finishes the sentence, types it and presses Enter. While it is on, the key
+does nothing else in other programs.
+
 "Take meeting notes" listens to the microphone ("Me") and to what the
 speakers play ("Others", the people in a call), and writes it to a text
 file in Documents/Meeting notes, with the time of each paragraph. When you

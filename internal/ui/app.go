@@ -81,6 +81,8 @@ const (
 	cmdUpdate
 	cmdAbout
 	cmdQuit
+	cmdPress
+	cmdPressKey // and the ones after it, one for each of pressKeys
 )
 
 // App is the program: the tray icon and what it starts.
@@ -107,6 +109,7 @@ type App struct {
 
 	autostart int  // 0 not known, 1 off, 2 on
 	hotkey    bool // the hotkey is registered
+	pressKey  bool // the key of press to type is registered
 
 	listen listening
 }
@@ -208,6 +211,10 @@ func (a *App) events(first bool) {
 		a.tray.load(h)
 		r, _, _ := procRegisterHotKey.Call(uintptr(h), hotkeyType, modControl|modWin|modNoRepet, 'H')
 		a.hotkey = r != 0
+		if err := a.registerPressKey(); err != nil {
+			slog.Warn("press to type", "err", err)
+			a.cfg.PressToType = false
+		}
 		a.refresh()
 		if first {
 			a.saveSettings() // from now on it is not the first run
@@ -236,8 +243,13 @@ func (a *App) events(first bool) {
 		return 0
 	})
 	on.WmHotKey(func(p ui.WmHotKey) {
-		if p.HotKey() == hotkeyType {
+		switch p.HotKey() {
+		case hotkeyType:
 			a.toggle(modeTyping)
+		case hotkeyPress:
+			if a.blocked == 0 {
+				a.pressToggle()
+			}
 		}
 	})
 	// Explorer started again, and its taskbar lost the icons.
@@ -291,6 +303,9 @@ func (a *App) events(first bool) {
 		if a.hotkey {
 			procUnregisterHotKey.Call(uintptr(h), hotkeyType)
 		}
+		if a.pressKey {
+			procUnregisterHotKey.Call(uintptr(h), hotkeyPress)
+		}
 		a.abandonListening()
 		theOverlay.destroy()
 		a.tray.remove()
@@ -322,6 +337,8 @@ func (a *App) refresh() {
 		tip = appName + ": finishing..."
 	case s.starting:
 		tip = appName + ": starting..."
+	case s.mode == modeTyping && s.press:
+		tip = appName + ": typing what you say in " + l + "\n" + a.pressKeyName() + " ends it with Enter"
 	case s.mode == modeTyping:
 		tip = appName + ": typing what you say in " + l
 		if a.hotkey {
@@ -332,7 +349,9 @@ func (a *App) refresh() {
 			s.since.Format("15:04"), time.Since(s.since).Truncate(time.Minute))
 	default:
 		tip = appName + ": not listening"
-		if a.hotkey {
+		if a.cfg.PressToType {
+			tip += "\n" + a.pressKeyName() + " types what you say"
+		} else if a.hotkey {
 			tip += "\n" + hotkeyText + " types what you say"
 		}
 	}
@@ -377,10 +396,29 @@ func (a *App) showMenu() {
 	}
 	item(cmdType, typeText, !s.stopping, s.mode == modeTyping)
 	item(cmdNotes, "Take &meeting notes", !s.stopping, s.mode == modeNotes)
+	pressText := "&Press to type"
+	if a.cfg.PressToType {
+		pressText += "\t" + a.pressKeyName()
+	}
+	item(cmdPress, pressText, idle, a.cfg.PressToType)
 	appendMenu(menu, mfSeparator, 0, "")
 	item(cmdLanguage, "&Language: "+menuText(a.language().Name)+"...", idle, false)
 	item(cmdOpenNotes, "&Open the meeting notes", true, false)
 	item(cmdNotesFolder, "Meeting notes &folder...", idle, false)
+	if keys, err := win.CreatePopupMenu(); err == nil { // destroyed with menu
+		for i, k := range pressKeys {
+			flags := uintptr(mfString)
+			if k.name == a.pressKeyName() {
+				flags |= mfChecked
+			}
+			appendMenu(keys, flags, uintptr(cmdPressKey)+uintptr(i), k.name)
+		}
+		flags := uintptr(mfPopup)
+		if !idle {
+			flags |= mfGrayed
+		}
+		appendMenu(menu, flags, uintptr(keys), "&Key for press to type: "+a.pressKeyName())
+	}
 	appendMenu(menu, mfSeparator, 0, "")
 	item(cmdLowCPU, "Use less &CPU", idle, a.cfg.LowCPU)
 	item(cmdAutostart, "&Start when I sign in", true, a.startsAtSignIn())
@@ -426,6 +464,12 @@ func (a *App) command(id uint16) {
 		a.showAbout()
 	case cmdQuit:
 		a.quit()
+	case cmdPress:
+		a.togglePressToType()
+	default:
+		if i := int(id) - int(cmdPressKey); i >= 0 && i < len(pressKeys) {
+			a.setPressKey(pressKeys[i].name)
+		}
 	}
 }
 
