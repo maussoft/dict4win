@@ -1,6 +1,6 @@
 //go:build linux
 
-// Package gtkui is dict4lin, the tray app of dict4win for Linux: an icon in
+// Package gtkui is dict4win on Linux: an icon in
 // the tray of the desktop (a StatusNotifierItem on D-Bus) that types what
 // you say in the active window, or takes meeting notes. Its dialogs are GTK
 // 4; typing, the hotkey and the overlay use X11 (x11.go).
@@ -32,7 +32,7 @@ import (
 )
 
 const (
-	appName = "dict4lin"
+	appName = "dict4win"
 	repoURL = "https://github.com/maussoft/dict4win"
 	author  = "Maussoft B.V."
 
@@ -51,7 +51,7 @@ var (
 	iconNotes []byte
 )
 
-// mode is what dict4lin does.
+// mode is what dict4win does.
 type mode int
 
 const (
@@ -112,7 +112,7 @@ func Run(version string, opts Options) int {
 	defer unlock()
 
 	var first bool
-	a.cfgDir, _ = configDir()
+	a.cfgDir, _ = config.Dir()
 	a.cfg, first = config.Load(a.cfgDir)
 	e, err := speech.Get(a.cfg.Engine)
 	if err != nil {
@@ -385,7 +385,7 @@ func (a *App) openNotes() {
 	openURL(dir)
 }
 
-// quit ends dict4lin. Meeting notes that are being taken get the words so
+// quit ends dict4win. Meeting notes that are being taken get the words so
 // far: the last pass of the recognizer is not waited for.
 func (a *App) quit() {
 	if a.blocked > 0 {
@@ -424,15 +424,6 @@ func documentsDir() string {
 	return filepath.Join(home, "Documents")
 }
 
-// configDir returns the folder of the settings: ~/.config/dict4lin.
-func configDir() (string, error) {
-	base, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(base, appName), nil
-}
-
 // openURL opens a file, folder or web page in the program of the desktop.
 func openURL(target string) {
 	cmd := exec.Command("xdg-open", target)
@@ -461,7 +452,7 @@ func userLocale() string {
 	return "en"
 }
 
-// singleInstance makes sure that one dict4lin runs per user; the lock goes
+// singleInstance makes sure that one dict4win runs per user; the lock goes
 // with the process.
 func singleInstance() (unlock func(), err error) {
 	dir := os.Getenv("XDG_RUNTIME_DIR")

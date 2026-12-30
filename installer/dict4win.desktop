@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=dict4lin
+Name=dict4win
 GenericName=Dictation
 Comment=Types what you say, or takes meeting notes
-Exec=dict4lin
-Icon=dict4lin
+Exec=dict4win
+Icon=dict4win
 Terminal=false
 StartupNotify=false
 Categories=Utility;Accessibility;

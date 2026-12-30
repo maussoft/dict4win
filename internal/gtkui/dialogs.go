@@ -132,7 +132,7 @@ func presentDialogs() {
 	}
 }
 
-// dialogActive reports whether a dialog of dict4lin has the focus: typing
+// dialogActive reports whether a dialog of dict4win has the focus: typing
 // waits until it is gone.
 func dialogActive() bool {
 	for _, w := range dialogs {
@@ -204,7 +204,7 @@ func (a *App) progress(title, text string, work func(ctx context.Context, progre
 	}()
 	a.runDialog(d)
 	if !finished {
-		cancelled = true // the window was closed, or dict4lin quits
+		cancelled = true // the window was closed, or dict4win quits
 		cancel()
 	}
 	err := <-result
@@ -278,7 +278,7 @@ func (a *App) chooseNotesFolder() {
 	}
 }
 
-// showAbout shows what dict4lin is.
+// showAbout shows what dict4win is.
 func (a *App) showAbout() {
 	l := a.language()
 	text := fmt.Sprintf("Types what you say in the active window, or takes meeting notes of what you and the others in a call say.\n\nVersion %s, by %s, MIT license.\n%s\n\nSpeech engine: %s\nLanguage: %s",

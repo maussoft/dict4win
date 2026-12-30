@@ -1,7 +1,7 @@
 //go:build linux
 
-// Command dict4lin is dict4win for Linux: a tray app that types what you
-// say in the active window, or takes meeting notes.
+// On Linux, dict4win is the same tray app with GTK 4, see package gtkui.
+
 package main
 
 import (
@@ -24,9 +24,9 @@ func main() {
 	showVersion := flag.Bool("version", false, "print the version")
 	flag.Parse()
 	if *showVersion {
-		fmt.Println("dict4lin", version)
+		fmt.Println("dict4win", version)
 		return
 	}
-	store.UserAgent = "dict4lin/" + version
+	store.UserAgent = "dict4win/" + version
 	os.Exit(gtkui.Run(version, gtkui.Options{Autostart: *autostart}))
 }

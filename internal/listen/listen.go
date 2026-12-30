@@ -1,7 +1,7 @@
 // Package listen records the microphone, and for meeting notes also what the
 // speakers play, into recognizers. It is the part of the tray apps that does
-// not depend on the desktop: dict4win on Windows and dict4lin on Linux both
-// use it, each with its own windows around it.
+// not depend on the desktop: dict4win on Windows (package ui) and on Linux
+// (package gtkui) both use it, each with its own windows around it.
 //
 // Typing uses one source, the microphone; meeting notes use two, the
 // microphone ("Me") and what the speakers play ("Others", the other people

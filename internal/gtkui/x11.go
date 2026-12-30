@@ -6,11 +6,11 @@ package gtkui
 // program (XTest), the hotkey (a key grab on the root window), and an
 // overlay that floats over the other windows without taking the focus.
 // The libraries are loaded at run time with purego, as GTK is, so there is
-// no C compiler in the build. All of it runs on the thread of GTK; dict4lin
+// no C compiler in the build. All of it runs on the thread of GTK; dict4win
 // keeps its own connection to the X server for typing and the hotkey, and
 // uses the one of GDK only for its own overlay window.
 //
-// On Wayland none of this exists for a program: dict4lin then takes
+// On Wayland none of this exists for a program: dict4win then takes
 // meeting notes, but does not type, and has no hotkey and no overlay.
 
 import (
@@ -45,7 +45,7 @@ const (
 	xkH      = 0x0068
 )
 
-// The keys that must be up before dict4lin types: with Ctrl held, the text
+// The keys that must be up before dict4win types: with Ctrl held, the text
 // would be shortcuts.
 var modifierKeysyms = []uintptr{
 	0xffe1, 0xffe2, // Shift
@@ -187,7 +187,7 @@ func trap(dpy uintptr, f func()) uint8 {
 	return xErrCode
 }
 
-// keyboard is the connection of dict4lin to the X server, for typing and
+// keyboard is the connection of dict4win to the X server, for typing and
 // the hotkey.
 type keyboard struct {
 	dpy     uintptr
@@ -327,7 +327,7 @@ func (k *keyboard) typeText(text string) {
 	xSync(k.dpy, 0)
 }
 
-// grabHotkey takes Ctrl+Super+H for dict4lin, with and without Caps Lock
+// grabHotkey takes Ctrl+Super+H for dict4win, with and without Caps Lock
 // and Num Lock. It reports an error when another program has it.
 func (k *keyboard) grabHotkey() error {
 	kc := xKeysymToKeycode(k.dpy, xkH)

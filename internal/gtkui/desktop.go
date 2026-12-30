@@ -2,7 +2,7 @@
 
 package gtkui
 
-// The desktop around dict4lin: its notifications, and starting at sign in.
+// The desktop around dict4win: its notifications, and starting at sign in.
 
 import (
 	"fmt"
@@ -29,7 +29,7 @@ func notify(summary, body string) {
 	}
 }
 
-// autostartFile is the desktop entry that starts dict4lin at sign in.
+// autostartFile is the desktop entry that starts dict4win at sign in.
 func autostartFile() string {
 	dir, err := os.UserConfigDir()
 	if err != nil {

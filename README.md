@@ -5,15 +5,10 @@ types what you say in the window you are working in, or takes meeting notes
 of what you and the others in a call say. Recognition runs locally: there is
 no account and no cloud, and the sound never leaves the computer.
 
-There are three programs:
-
-- `dict4win`, the tray app for Windows
-- `dict4lin`, the same tray app for Linux, with GTK 4
-- `dict4win-cli`, the command line for Windows and Linux, for sound files,
-  the microphone and the speakers
-
-All three are written in Go without CGo, so each is one executable that
-cross compiles from any platform.
+There are two programs, for Windows and for Linux: `dict4win`, the tray
+app (on Linux with GTK 4), and `dict4win-cli`, the command line for sound
+files, the microphone and the speakers. Both are written in Go without
+CGo, so each is one executable that cross compiles from any platform.
 
 ## The tray app
 
@@ -49,18 +44,18 @@ task, without asking for permission each time. Settings are in
 
 ### Linux
 
-The release has a .deb for amd64 and arm64 with dict4lin and
+The release has a .deb for amd64 and arm64 with dict4win and
 dict4win-cli, which pulls in what they need:
 
-    sudo apt install ./dict4win_0.1.1_amd64.deb
+    sudo apt install ./dict4win_<version>_amd64.deb
 
-dict4lin needs a tray that shows StatusNotifierItem icons (KDE, Xfce with
+dict4win needs a tray that shows StatusNotifierItem icons (KDE, Xfce with
 the status notifier plugin, GNOME with the AppIndicator extension), GTK 4,
 and `parec` for the sound (`pulseaudio-utils`, which works with PipeWire
 too). Typing, the hotkey and the strip with what is heard use X11, through
 libX11, libXtst and libXext. On Wayland a program cannot type in other
-programs, so there dict4lin only takes meeting notes. Settings are in
-`~/.config/dict4lin/settings.json`.
+programs, so there dict4win only takes meeting notes. Settings are in
+`~/.config/dict4win/settings.json`.
 
 ## The command line
 
@@ -117,11 +112,11 @@ programs without CGo that cross compile.
 
 ## Build
 
-    go build ./cmd/dict4lin ./cmd/dict4win-cli
+    go build ./cmd/dict4win ./cmd/dict4win-cli
     GOOS=windows GOARCH=amd64 go build -ldflags=-H=windowsgui ./cmd/dict4win
 
 The Windows UI uses [Windigo](https://github.com/rodrigocfd/windigo) and
-records with WASAPI through the syscall package. dict4lin uses
+records with WASAPI through the syscall package. On Linux it uses
 [puregotk](https://github.com/jwijenbergh/puregotk), which loads GTK at run
 time, and [systray](https://github.com/fyne-io/systray) for the tray icon
 over D-Bus. MP3 files are decoded with go-mp3. `release.sh` builds the MSI,

@@ -165,7 +165,7 @@ func (a *App) closeNotes(show bool) {
 	}
 }
 
-// abandonListening stops at once, without the last pass: for when dict4lin
+// abandonListening stops at once, without the last pass: for when dict4win
 // quits. The notes get what was heard so far.
 func (a *App) abandonListening() {
 	s := &a.listen
@@ -203,7 +203,7 @@ func (a *App) heard(speaker string, evs []speech.Event) {
 
 // flushTyping types what waits, unless a modifier key is down (the hotkey
 // that was just pressed, or a shortcut being typed) or a dialog of
-// dict4lin is in front. The timer tries again.
+// dict4win is in front. The timer tries again.
 func (a *App) flushTyping() {
 	t := &a.listen.text
 	if t.Pending() == "" || a.kbd == nil || a.kbd.modifiersDown() || dialogActive() {

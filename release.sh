@@ -29,8 +29,8 @@
 # dist/dict4win-cli-<version>-amd64.exe (the same exes the MSI installs), the
 # portable dist/dict4win-<version>-arm64.exe and
 # dist/dict4win-cli-<version>-arm64.exe (wixl cannot build an arm64 MSI;
-# Windows 11 on ARM runs the amd64 one emulated), dict4lin for Linux
-# (dist/dict4lin-<version>-linux-amd64 and -arm64), the Linux command line
+# Windows 11 on ARM runs the amd64 one emulated), dict4win for Linux
+# (dist/dict4win-<version>-linux-amd64 and -arm64), the Linux command line
 # (dist/dict4win-cli-<version>-linux-amd64 and -arm64), a .deb of both for
 # each arch (dist/dict4win_<version>_<arch>.deb, which depends on GTK 4, the
 # X11 libraries and parec) and dist/SHA256SUMS, commits and pushes the
@@ -48,25 +48,25 @@ case $part in major | minor | build | msi | linux) ;; *)
 	;;
 esac
 # linuxFiles builds the Linux files of $version into $1 and lists them in
-# $linux: dict4lin and dict4win-cli for amd64 and arm64, without CGo (GTK
+# $linux: dict4win and dict4win-cli for amd64 and arm64, without CGo (GTK
 # and Xlib are loaded at run time), and a .deb of both for each arch.
 linuxFiles() {
 	local out=$1 arch bin cli root deb
 	linux=
 	GOOS=linux go vet ./...
 	for arch in amd64 arm64; do
-		bin=$out/dict4lin-$version-linux-$arch
+		bin=$out/dict4win-$version-linux-$arch
 		cli=$out/dict4win-cli-$version-linux-$arch
-		CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags="-s -w -X main.version=$version" -o $bin ./cmd/dict4lin
+		CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags="-s -w -X main.version=$version" -o $bin ./cmd/dict4win
 		CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags="-s -w -X main.version=$version" -o $cli ./cmd/dict4win-cli
 
 		root=$out/deb-$arch
-		install -Dm755 $bin $root/usr/bin/dict4lin
+		install -Dm755 $bin $root/usr/bin/dict4win
 		install -Dm755 $cli $root/usr/bin/dict4win-cli
-		install -Dm644 installer/dict4lin.desktop $root/usr/share/applications/dict4lin.desktop
-		install -Dm644 winres/icon.png $root/usr/share/icons/hicolor/256x256/apps/dict4lin.png
+		install -Dm644 installer/dict4win.desktop $root/usr/share/applications/dict4win.desktop
+		install -Dm644 winres/icon.png $root/usr/share/icons/hicolor/256x256/apps/dict4win.png
 		for s in 48 32 24 16; do
-			install -Dm644 winres/icon$s.png $root/usr/share/icons/hicolor/${s}x$s/apps/dict4lin.png
+			install -Dm644 winres/icon$s.png $root/usr/share/icons/hicolor/${s}x$s/apps/dict4win.png
 		done
 		install -Dm644 LICENSE $root/usr/share/doc/dict4win/copyright
 		mkdir $root/DEBIAN
@@ -81,7 +81,7 @@ linuxFiles() {
 			Installed-Size: $(du -sk --exclude=DEBIAN $root | cut -f1)
 			Homepage: https://github.com/maussoft/dict4win
 			Description: types what you say, or takes meeting notes
-			 dict4lin sits in the tray and either types what you say in the active
+			 dict4win sits in the tray and either types what you say in the active
 			 window (X11), or writes meeting notes of the microphone and the
 			 speakers to a text file. dict4win-cli recognizes sound files, the
 			 microphone or the speakers from the command line. Recognition runs

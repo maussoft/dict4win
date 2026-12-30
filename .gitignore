@@ -1,6 +1,5 @@
 # Build output
 /dict4win
-/dict4lin
 /dict4win-cli
 *.exe
 *.exe~

@@ -2,7 +2,7 @@
 
 package gtkui
 
-// The overlay: a strip at the bottom of the screen that shows what dict4lin
+// The overlay: a strip at the bottom of the screen that shows what dict4win
 // hears while it types, with the words that may still change. It floats
 // over the other windows and never takes the focus, so that the typing goes
 // where the user was; clicks go through it. Only on X11.
@@ -55,7 +55,7 @@ func newOverlay() *overlay {
 
 var onOverlayRealize func(gtk.Widget)
 
-// show shows text in the overlay; dim is for what dict4lin says itself
+// show shows text in the overlay; dim is for what dict4win says itself
 // ("Starting...") rather than what it heard. Empty text says that it
 // listens.
 func (o *overlay) show(text string, dim bool) {
