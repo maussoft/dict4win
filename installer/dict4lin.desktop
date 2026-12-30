@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=dict4lin
+GenericName=Dictation
+Comment=Types what you say, or takes meeting notes
+Exec=dict4lin
+Icon=dict4lin
+Terminal=false
+StartupNotify=false
+Categories=Utility;Accessibility;
+Keywords=speech;dictation;voice;transcription;meeting;notes;

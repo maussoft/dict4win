@@ -49,6 +49,11 @@ task, without asking for permission each time. Settings are in
 
 ### Linux
 
+The release has a .deb for amd64 and arm64 with dict4lin and
+dict4win-cli, which pulls in what they need:
+
+    sudo apt install ./dict4win_0.1.1_amd64.deb
+
 dict4lin needs a tray that shows StatusNotifierItem icons (KDE, Xfce with
 the status notifier plugin, GNOME with the AppIndicator extension), GTK 4,
 and `parec` for the sound (`pulseaudio-utils`, which works with PipeWire
@@ -119,8 +124,8 @@ The Windows UI uses [Windigo](https://github.com/rodrigocfd/windigo) and
 records with WASAPI through the syscall package. dict4lin uses
 [puregotk](https://github.com/jwijenbergh/puregotk), which loads GTK at run
 time, and [systray](https://github.com/fyne-io/systray) for the tray icon
-over D-Bus. MP3 files are decoded with go-mp3. `release.sh` builds the MSI
-and the Linux binaries.
+over D-Bus. MP3 files are decoded with go-mp3. `release.sh` builds the MSI,
+the Linux binaries and the .deb packages.
 
 ## Tests
 

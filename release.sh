@@ -16,6 +16,7 @@
 #   ./release.sh minor    # 0.1.1 -> 0.2.0
 #   ./release.sh major    # 0.2.0 -> 1.0.0
 #   ./release.sh msi      # only build the MSI of the current version
+#   ./release.sh linux    # only build the Linux files of the current version
 #
 # The version is file_version in winres/winres.json, as
 # "major.minor.build.revision". Windows Installer only compares the first
@@ -30,19 +31,80 @@
 # dist/dict4win-cli-<version>-arm64.exe (wixl cannot build an arm64 MSI;
 # Windows 11 on ARM runs the amd64 one emulated), dict4lin for Linux
 # (dist/dict4lin-<version>-linux-amd64 and -arm64), the Linux command line
-# (dist/dict4win-cli-<version>-linux-amd64) and dist/SHA256SUMS, commits and
-# pushes the version bump and creates the GitHub release v<version> with
-# those files. With "msi" it stops after building: nothing is changed,
+# (dist/dict4win-cli-<version>-linux-amd64 and -arm64), a .deb of both for
+# each arch (dist/dict4win_<version>_<arch>.deb, which depends on GTK 4, the
+# X11 libraries and parec) and dist/SHA256SUMS, commits and pushes the
+# version bump and creates the GitHub release v<version> with those files.
+# "linux" only builds the Linux files, in dist/linux, without the tests, the
+# Windows files or signing, and needs only go, jq and dpkg-deb. With "msi" it stops after building: nothing is changed,
 # committed or published, which is for trying the installer.
 set -e
 cd "$(dirname "$0")"
 
 part=${1:-build}
-case $part in major | minor | build | msi) ;; *)
-	echo "usage: $0 [major|minor|build|msi]" >&2
+case $part in major | minor | build | msi | linux) ;; *)
+	echo "usage: $0 [major|minor|build|msi|linux]" >&2
 	exit 1
 	;;
 esac
+# linuxFiles builds the Linux files of $version into $1 and lists them in
+# $linux: dict4lin and dict4win-cli for amd64 and arm64, without CGo (GTK
+# and Xlib are loaded at run time), and a .deb of both for each arch.
+linuxFiles() {
+	local out=$1 arch bin cli root deb
+	linux=
+	GOOS=linux go vet ./...
+	for arch in amd64 arm64; do
+		bin=$out/dict4lin-$version-linux-$arch
+		cli=$out/dict4win-cli-$version-linux-$arch
+		CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags="-s -w -X main.version=$version" -o $bin ./cmd/dict4lin
+		CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags="-s -w -X main.version=$version" -o $cli ./cmd/dict4win-cli
+
+		root=$out/deb-$arch
+		install -Dm755 $bin $root/usr/bin/dict4lin
+		install -Dm755 $cli $root/usr/bin/dict4win-cli
+		install -Dm644 installer/dict4lin.desktop $root/usr/share/applications/dict4lin.desktop
+		install -Dm644 winres/icon.png $root/usr/share/icons/hicolor/256x256/apps/dict4lin.png
+		for s in 48 32 24 16; do
+			install -Dm644 winres/icon$s.png $root/usr/share/icons/hicolor/${s}x$s/apps/dict4lin.png
+		done
+		install -Dm644 LICENSE $root/usr/share/doc/dict4win/copyright
+		mkdir $root/DEBIAN
+		cat >$root/DEBIAN/control <<-EOF
+			Package: dict4win
+			Version: $version
+			Architecture: $arch
+			Maintainer: Maurits van der Schee <maurits@vdschee.nl>
+			Depends: libgtk-4-1 (>= 4.12), libx11-6, libxtst6, libxext6, pulseaudio-utils
+			Section: sound
+			Priority: optional
+			Installed-Size: $(du -sk --exclude=DEBIAN $root | cut -f1)
+			Homepage: https://github.com/maussoft/dict4win
+			Description: types what you say, or takes meeting notes
+			 dict4lin sits in the tray and either types what you say in the active
+			 window (X11), or writes meeting notes of the microphone and the
+			 speakers to a text file. dict4win-cli recognizes sound files, the
+			 microphone or the speakers from the command line. Recognition runs
+			 on the computer; the speech engine is downloaded on first use.
+		EOF
+		deb=$out/dict4win_${version}_$arch.deb
+		dpkg-deb --root-owner-group -Zxz --build $root $deb >/dev/null
+		rm -r $root
+		linux="$linux $bin $cli $deb"
+	done
+}
+
+# Only the Linux files of the current version: nothing is signed, changed,
+# committed or published.
+if [ $part = linux ]; then
+	version=$(jq -r '.RT_VERSION["#1"]["0000"].info["0409"].ProductVersion' winres/winres.json)
+	rm -rf dist/linux && mkdir -p dist/linux
+	linuxFiles dist/linux
+	(cd dist/linux && for f in $linux; do sha256sum "$(basename $f)"; done >SHA256SUMS)
+	ls -l $linux
+	exit 0
+fi
+
 if [ $part != msi ] && [ -n "$(git status --porcelain)" ]; then
 	echo "working tree not clean, commit first" >&2
 	exit 1
@@ -104,14 +166,7 @@ GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="$flags -H=windowsgui" -o 
 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="$flags" -o dist/dict4win-cli.exe ./cmd/dict4win-cli
 GOOS=windows GOARCH=arm64 go build -trimpath -ldflags="$flags -H=windowsgui" -o $arm ./cmd/dict4win
 GOOS=windows GOARCH=arm64 go build -trimpath -ldflags="$flags" -o $armcli ./cmd/dict4win-cli
-# dict4lin, the tray app for Linux, and the command line for Linux. Without
-# CGo: GTK and Xlib are loaded at run time.
-lin=dist/dict4lin-$version-linux-amd64
-linarm=dist/dict4lin-$version-linux-arm64
-lincli=dist/dict4win-cli-$version-linux-amd64
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="$flags" -o $lin ./cmd/dict4lin
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="$flags" -o $linarm ./cmd/dict4lin
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="$flags" -o $lincli ./cmd/dict4win-cli
+linuxFiles dist
 # Sign the exes before the MSI is built, so the MSI installs the signed exes.
 sign dist/dict4win.exe
 sign dist/dict4win-cli.exe
@@ -156,12 +211,12 @@ cli=dist/dict4win-cli-$version-amd64.exe
 cp dist/dict4win.exe $exe
 cp dist/dict4win-cli.exe $cli
 (cd dist && sha256sum "$(basename $msi)" "$(basename $exe)" "$(basename $cli)" "$(basename $arm)" "$(basename $armcli)" \
-	"$(basename $lin)" "$(basename $linarm)" "$(basename $lincli)" >SHA256SUMS)
-ls -l $msi $exe $cli $arm $armcli $lin $linarm $lincli
+	$(for f in $linux; do basename $f; done) >SHA256SUMS)
+ls -l $msi $exe $cli $arm $armcli $linux
 cat dist/SHA256SUMS
 [ $part != msi ] || exit 0
 
 # Commit, push and publish.
 git commit -q -m "Release v$version" $json $clijson
 git push
-gh release create v$version --title v$version $msi $exe $cli $arm $armcli $lin $linarm $lincli dist/SHA256SUMS
+gh release create v$version --title v$version $msi $exe $cli $arm $armcli $linux dist/SHA256SUMS
