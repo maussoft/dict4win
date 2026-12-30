@@ -1,0 +1,56 @@
+{
+  "RT_GROUP_ICON": {
+    "#1": {
+      "0000": [
+        "icon.png",
+        "icon48.png",
+        "icon32.png",
+        "icon24.png",
+        "icon20.png",
+        "icon16.png"
+      ]
+    },
+    "#2": {
+      "0000": [
+        "idle48.png",
+        "idle32.png",
+        "idle24.png",
+        "idle20.png",
+        "idle16.png"
+      ]
+    },
+    "#3": {
+      "0000": [
+        "notes48.png",
+        "notes32.png",
+        "notes24.png",
+        "notes20.png",
+        "notes16.png"
+      ]
+    }
+  },
+  "RT_MANIFEST": {
+    "#1": {
+      "0409": "dict4win.manifest"
+    }
+  },
+  "RT_VERSION": {
+    "#1": {
+      "0000": {
+        "fixed": {
+          "file_version": "0.0.0.0",
+          "product_version": "0.0.0.0"
+        },
+        "info": {
+          "0409": {
+            "FileDescription": "dict4win",
+            "FileVersion": "0.0.0",
+            "OriginalFilename": "dict4win.exe",
+            "ProductName": "dict4win",
+            "ProductVersion": "0.0.0"
+          }
+        }
+      }
+    }
+  }
+}
