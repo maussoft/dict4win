@@ -102,7 +102,6 @@ type Options struct {
 type menu struct {
 	typing, notes, language, openNotes, notesFolder, lowCPU, autostart, update, about, quit *systray.MenuItem
 	press, pressKey                                                                         *systray.MenuItem
-	pressKeys                                                                               []*systray.MenuItem // under pressKey, as pressKeys of x11.go
 }
 
 // Run shows the tray icon. It returns the exit code when the user quits.
@@ -278,10 +277,8 @@ func (a *App) trayReady() {
 	m.openNotes = systray.AddMenuItem("Open the meeting notes", "")
 	m.notesFolder = systray.AddMenuItem("Meeting notes folder...", "")
 	systray.AddSeparator()
-	m.pressKey = systray.AddMenuItem("Key for press to type", "")
-	for _, k := range pressKeys {
-		m.pressKeys = append(m.pressKeys, m.pressKey.AddSubMenuItemCheckbox(k.name, "", false))
-	}
+	// A dialog, not a submenu: the panel of Xfce shows submenus empty.
+	m.pressKey = systray.AddMenuItem("Key for press to type...", "")
 	m.lowCPU = systray.AddMenuItemCheckbox("Use less CPU", "", a.cfg.LowCPU)
 	m.autostart = systray.AddMenuItemCheckbox("Start when I sign in", "", startsAtSignIn())
 	m.update = systray.AddMenuItem("Check for updates...", "")
@@ -293,6 +290,7 @@ func (a *App) trayReady() {
 		m.press:       a.togglePressToType,
 		m.notes:       func() { a.toggle(modeNotes) },
 		m.language:    a.chooseLanguage,
+		m.pressKey:    a.choosePressKey,
 		m.openNotes:   a.openNotes,
 		m.notesFolder: a.chooseNotesFolder,
 		m.lowCPU:      a.toggleLowCPU,
@@ -300,9 +298,6 @@ func (a *App) trayReady() {
 		m.update:      func() { openURL(repoURL + "/releases/latest") },
 		m.about:       a.showAbout,
 		m.quit:        a.quit,
-	}
-	for i, item := range m.pressKeys {
-		actions[item] = func() { a.setPressKey(pressKeys[i].name) }
 	}
 	for item, f := range actions {
 		go func() {
@@ -394,11 +389,8 @@ func (a *App) refresh() {
 	m.press.SetTitle(press)
 	setChecked(m.press, a.cfg.PressToType)
 	setEnabled(m.press, idle && a.kbd != nil)
-	m.pressKey.SetTitle("Key for press to type: " + a.pressKeyName())
+	m.pressKey.SetTitle("Key for press to type: " + a.pressKeyName() + "...")
 	setEnabled(m.pressKey, idle && a.kbd != nil)
-	for i, item := range m.pressKeys {
-		setChecked(item, pressKeys[i].name == a.pressKeyName())
-	}
 	setChecked(m.lowCPU, a.cfg.LowCPU)
 	setEnabled(m.lowCPU, idle)
 	setChecked(m.autostart, startsAtSignIn())

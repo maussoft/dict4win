@@ -248,6 +248,32 @@ func (a *App) chooseLanguage() {
 	}
 }
 
+// choosePressKey lets the user pick the key of press to type.
+func (a *App) choosePressKey() {
+	names := make([]string, len(pressKeys))
+	selected := 0
+	for i, k := range pressKeys {
+		names[i] = k.name
+		if k.name == a.pressKeyName() {
+			selected = i
+		}
+	}
+	d := newDialog("Key for press to type")
+	d.label("The key that you press to type what you say", true)
+	d.label("Press it, speak, and press it again: dict4win types what you said and presses Enter.", false)
+	dd := gtk.NewDropDownFromStrings(names)
+	dd.SetSelected(uint32(selected))
+	d.content.Append(&dd.Widget)
+	d.button("OK", nil)
+	d.button("Cancel", nil)
+	if a.runDialog(d) != 0 {
+		return
+	}
+	if i := int(dd.GetSelected()); i >= 0 && i < len(pressKeys) {
+		a.setPressKey(pressKeys[i].name)
+	}
+}
+
 // chooseNotesFolder lets the user pick where meeting notes go.
 func (a *App) chooseNotesFolder() {
 	fd := gtk.NewFileDialog()
